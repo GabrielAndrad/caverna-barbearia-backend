@@ -4,9 +4,15 @@ const mongoose = require('mongoose')
 mongoose.connect(
   process.env.MONGO_URL,
   {
-    useNewUrlParser: true
+    useNewUrlParser: true,
+    useUnifiedTopology: true,
+    family: 4
   }
-);
+).then(() => {
+  console.log('Mongo connected')
+}).catch((err) => {
+  console.error('Mongo connection error:', err.message)
+})
 
 mongoose.Promise = global.Promise
 

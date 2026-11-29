@@ -8,163 +8,101 @@ const holiday = require('../models/holiday')
 const axios = require('axios')
 const router = express.Router()
 
-const hourSabado = [{
-  disabled: false,
-  value: '08:00:00'
-},{
-  disabled: false,
-  value: '08:30:00'
-},
-  {
-    disabled: false,
-    value: '09:00:00'
-  },{
-    disabled: false,
-    value: '09:30:00'
-  },{
-    disabled: false,
-    value: '10:00:00'
-  },{
-    disabled: false,
-    value: '10:30:00'
-  },{
-    disabled: false,
-    value: '11:00:00'
-  },{
-    disabled: false,
-    value: '11:30:00'
-  }, {
-    disabled: false,
-    value: '12:00:00'
-  }, {
-    disabled: false,
-    value: '12:30:00'
-  }, {
-    disabled: false,
-    value: '13:00:00'
-  }, {
-    disabled: false,
-    value: '13:30:00'
-  },{
-    disabled: false,
-    value: '14:00:00'
-  },{
-    disabled: false,
-    value: '14:30:00'
-  }, {
-    disabled: false,
-    value: '15:00:00'
-  },{
-    disabled: false,
-    value: '15:30:00'
-  }, {
-    disabled: false,
-    value: '16:00:00'
-  },{
-    disabled: false,
-    value: '16:30:00'
-  }, {
-    disabled: false,
-    value: '17:00:00'
-  },{
-    disabled: false,
-    value: '17:30:00'
-  },{
-    disabled: false,
-    value: '18:00:00'
-  },{
-    disabled: false,
-    value: '18:30:00'
-}]
+const SLOT_MINUTES = 40
+// Escala especial de fim de ano.
+// Deixe false para usar a escala padrão da barbearia.
+const IS_DEZEMBRO = true
 
-const hours = [{
-  disabled: false,
-  value: '09:00:00'
-},{
-  disabled: false,
-  value: '09:30:00'
-},{
-  disabled: false,
-  value: '10:00:00'
-},{
-  disabled: false,
-  value: '10:30:00'
-},{
-  disabled: false,
-  value: '11:00:00'
-},{
-  disabled: false,
-  value: '11:30:00'
-}, {
-  disabled: false,
-  value: '12:00:00'
-},{
-  disabled: false,
-  value: '14:00:00'
-},{
-  disabled: false,
-  value: '14:30:00'
-}, {
-  disabled: false,
-  value: '15:00:00'
-},{
-  disabled: false,
-  value: '15:30:00'
-}, {
-  disabled: false,
-  value: '16:00:00'
-},{
-  disabled: false,
-  value: '16:30:00'
-}, {
-  disabled: false,
-  value: '17:00:00'
-},{
-  disabled: false,
-  value: '17:30:00'
-},{
-  disabled: false,
-  value: '18:00:00'
-},{
-  disabled: false,
-  value: '18:30:00'
-},{
-  disabled: false,
-  value: '19:00:00'
-},{
-  disabled: false,
-  value: '19:30:00'
-},{
-  disabled: false,
-  value: '20:00:00'
-},{
-  disabled: false,
-  value: '20:30:00'
-},{
-  disabled: true,
-  value: '21:00:00'
-},{
-  disabled: true,
-  value: '21:30:00'
-},{
-  disabled: true,
-  value: '22:00:00'
-},{
-  disabled: true,
-  value: '22:30:00'
-},{
-  disabled: true,
-  value: '23:00:00'
-},{
-  disabled: true,
-  value: '23:30:00'
-},{
-  disabled: true,
-  value: '24:00:00'
-},{
-  disabled: true,
-  value: '24:30:00'
-}]
+const BUSINESS_HOURS = [
+  '09:20:00', '10:00:00', '10:40:00', '11:20:00', '12:00:00',
+  '14:00:00', '14:40:00', '15:20:00', '16:00:00', '16:40:00',
+  '17:20:00', '18:00:00', '18:40:00', '19:20:00', '20:00:00'
+]
+const SATURDAY_HOURS = [
+  '08:00:00', '08:40:00', '09:20:00', '10:00:00', '10:40:00',
+  '11:20:00', '12:00:00', '12:40:00', '13:20:00', '14:00:00',
+  '14:40:00', '15:20:00', '16:00:00', '16:40:00'
+]
+const STANDARD_WORKING_DAYS = new Set([2, 3, 4, 5, 6])
+const hours = BUSINESS_HOURS.map(value => ({ disabled: false, value }))
+const hourSabado = SATURDAY_HOURS.map(value => ({ disabled: false, value }))
+
+// Adicione aqui os dias/horários da escala de fim de ano quando ela for definida.
+// A chave deve estar no formato YYYY-MM-DD. Um array vazio representa dia fechado.
+// Exemplo: '2026-12-24': ['09:20:00', '10:00:00']
+const DECEMBER_SCHEDULE = {
+  '2026-12-19': BUSINESS_HOURS,
+  '2026-12-20': SATURDAY_HOURS,
+  '2026-12-21': BUSINESS_HOURS,
+  '2026-12-24': [],
+  '2026-12-25': [],
+  '2026-12-26': BUSINESS_HOURS,
+  '2026-12-27': SATURDAY_HOURS,
+  '2026-12-28': BUSINESS_HOURS,
+  '2026-12-30': [],
+  '2026-12-31': [],
+  '2027-01-01': [],
+  '2027-01-02': []
+}
+
+function timeToMinutes(value) {
+  const [hour = 0, minute = 0] = String(value).split(':').map(Number)
+  return (hour * 60) + minute
+}
+
+function minutesToHourValue(minutes) {
+  const hour = Math.floor(minutes / 60)
+  const minute = minutes % 60
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`
+}
+
+function normalizeHourValue(value) {
+  const [hour = '00', minute = '00'] = String(value || '').split(':')
+  return `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}:00`
+}
+
+function isContiguousBusinessSlot(startValue, durationSlots, businessHours = BUSINESS_HOURS) {
+  const start = timeToMinutes(startValue)
+  return Array.from({ length: durationSlots }, (_, index) =>
+    businessHours.includes(minutesToHourValue(start + (index * SLOT_MINUTES)))
+  ).every(Boolean)
+}
+
+function getStandardHours(dayOfWeek) {
+  if (!STANDARD_WORKING_DAYS.has(dayOfWeek)) return []
+  return dayOfWeek === 6 ? SATURDAY_HOURS : BUSINESS_HOURS
+}
+
+function getScheduleDateKey(date) {
+  return moment(date).format('YYYY-MM-DD')
+}
+
+function getHoursForDate(date) {
+  const dayOfWeek = date.getDay()
+  const standardHours = getStandardHours(dayOfWeek)
+
+  if (!IS_DEZEMBRO) return standardHours
+
+  const dateKey = getScheduleDateKey(date)
+  if (Object.prototype.hasOwnProperty.call(DECEMBER_SCHEDULE, dateKey)) {
+    return DECEMBER_SCHEDULE[dateKey]
+  }
+
+  // Enquanto a escala especial não tiver uma regra para o dia, mantém o padrão.
+  return standardHours
+}
+
+function getDurationSlots(booking) {
+  return Number(booking && booking.typeCut && booking.typeCut.time) === 2 ? 2 : 1
+}
+
+function isPastHour(dateBase, hourValue, now = new Date()) {
+  const [h, m = 0, s = 0] = String(hourValue).split(':').map(Number)
+  const slot = new Date(dateBase)
+  slot.setHours(h || 0, m || 0, s || 0, 0)
+  return slot.getTime() <= now.getTime()
+}
+
 
 // router.get('/schedule-hours/:date', async (req, res) => {
 //   try {
@@ -304,33 +242,33 @@ router.get('/schedule-hours/:date', async (req, res) => {
     const strData = moment(req.params.date).format('DD/MM/YYYY')
     const partesData = strData.split("/")
     const data = new Date(partesData[2], partesData[1] - 1, partesData[0])
-    const dayOfWeek = data.getDay()
-
-    // Bloqueio até 12/01/2025 (inclusive)
-    const blockDate = new Date('2025-01-12')
-    blockDate.setHours(23, 59, 59, 999) // Final do dia 12/01/2025
-    const isBlocked = data <= blockDate
 
     const filterDate = schedules.filter(el => {
-      return moment(el.date).format('DD/MM/YYYY') === moment(req.params.date).format('DD/MM/YYYY')
+      return moment(el.date).format('DD/MM/YYYY') === strData
     })
 
     const holidays = await holiday.find()
-    const hoursSelected = dayOfWeek === 6 ? hourSabado : hours
+    const configuredHours = getHoursForDate(data)
+    const currentScheduleBookings = filterDate.filter((booking) =>
+      configuredHours.includes(normalizeHourValue(booking.hour))
+    )
+    const hoursSelected = configuredHours.map(value => ({ disabled: false, value }))
 
-    const setHours = hoursSelected.map((hour, index) => {
-      const sum = new Date().getHours() >= +hour.value.split(':')[0]
-      const hourSum = new Date().getHours() === +hour.value.split(':')[0] ? new Date().getMinutes() >= +hour.value.split(':')[1] : false
-      const filterDisabled = filterDate.filter(date => date.hour === hour.value)
-      const time = index !== 0 ? filterDate.filter(date => hoursSelected[index - 1].value === date.hour) : []
-      const date = index !== 0 ? filterDate.filter(date => hoursSelected[index - 1].value === date.hour).length > 0 ?
-        filterDate.filter(date => hoursSelected[index - 1].value === date.hour)[0].typeCut.time : 0 : 0
+    const now = new Date()
+    const setHours = hoursSelected.map((hour) => {
+      const filterDisabled = currentScheduleBookings.filter(date => normalizeHourValue(date.hour) === hour.value)
+      const hourMinutes = timeToMinutes(hour.value)
+      const occupiedByPreviousBooking = currentScheduleBookings.some((booking) => {
+        const bookingStart = timeToMinutes(normalizeHourValue(booking.hour))
+        const bookingEnd = bookingStart + (getDurationSlots(booking) * SLOT_MINUTES)
+        return hourMinutes >= bookingStart && hourMinutes < bookingEnd
+      })
 
       let holidayDisabled = { inicio: 0, fim: 0 }
       if (holidays.map((res) => moment(res.date).format('DD/MM/YYYY')).includes(strData)) {
         holidays.forEach((el) => {
-          let inicio = +(el.inicio.split(':')[0] + '.' + el.inicio.split(':')[1])
-          let fim = +(el.fim.split(':')[0] + '.' + el.fim.split(':')[1])
+          const inicio = timeToMinutes(el.inicio)
+          const fim = timeToMinutes(el.fim)
           if (moment(el.date).format('DD/MM/YYYY') === strData) {
             holidayDisabled = {
               inicio: inicio > holidayDisabled.inicio || inicio === 0 ? inicio : holidayDisabled.inicio,
@@ -340,55 +278,27 @@ router.get('/schedule-hours/:date', async (req, res) => {
         })
       }
 
-      const hourFmt = +(hour.value.split(':')[0] + '.' + hour.value.split(':')[1])
-
-      // Verifica se é horário de almoço (12:30 às 14:00) - exceto sábado
-      const isLunchTime = dayOfWeek !== 6 && hourFmt >= 12.3 && hourFmt < 14
-
-      // Define horários por dia da semana
-      let isDayTimeClosed = false
-      
-      if (dayOfWeek === 0 || dayOfWeek === 1) {
-        // Domingo (0) e Segunda (1): Fechado
-        isDayTimeClosed = true
-      } else if (dayOfWeek === 2) {
-        // Terça: 9:30 às 19:30 (fecha às 20h)
-        isDayTimeClosed = hourFmt < 9.3 || hourFmt > 19.3
-      } else if (dayOfWeek === 3) {
-        // Quarta: 9:30 às 17:30 (fecha às 18h)
-        isDayTimeClosed = hourFmt < 9.3 || hourFmt > 17.3
-      } else if (dayOfWeek === 4) {
-        // Quinta: 9:30 às 18:30 (fecha às 19h)
-        isDayTimeClosed = hourFmt < 9.3 || hourFmt > 18.3
-      } else if (dayOfWeek === 5) {
-        // Sexta: 9:30 às 20:30 (fecha às 21h)
-        isDayTimeClosed = hourFmt < 9.3 || hourFmt > 20.3
-      } else if (dayOfWeek === 6) {
-        // Sábado: 8:00 às 15:30 (fecha às 16h) - SEM horário de almoço
-        isDayTimeClosed = hourFmt < 8 || hourFmt > 15.3
-      }
+      const isPast = isPastHour(data, hour.value, now)
+      const isHolidayTime = hourMinutes >= holidayDisabled.inicio && hourMinutes < holidayDisabled.fim
 
       return {
         disabled:
-          isBlocked || // Bloqueado até 12/01/2025
-          filterDisabled.length > 0 || // Já agendado
-          (date === 2 && time.length > 0 && hourFmt !== 14) || // Lógica de duração do corte
-          hour.disabled || // Desabilitado na estrutura base
-          (new Date() > data && sum && hourSum) || // Horário já passou
-          (holidayDisabled && hourFmt > holidayDisabled.inicio && hourFmt < holidayDisabled.fim) || // Feriado
-          isDayTimeClosed || // Fora do horário de funcionamento do dia
-          isLunchTime, // Horário de almoço (exceto sábado)
+          filterDisabled.length > 0 || // Já agendado neste horário
+          occupiedByPreviousBooking || // Segundo slot de um serviço de 1h20
+          hour.disabled ||
+          isPast ||
+          isHolidayTime,
         value: hour.value,
         text: hour.text,
-        date: date,
-        time: time,
+        date: 0,
+        time: [],
         holidayDisabled: holidayDisabled,
         filterDisabled: filterDisabled,
         hourDisabled: hour,
         data: data,
-        sum: sum,
-        hourSum,
-        hourFmt,
+        isPast,
+        hourFmt: hourMinutes,
+        afterHours: false,
         hoursSelected
       }
     })
@@ -595,25 +505,57 @@ router.post('/schedule', async (req, res) => {
   try {
     const scheduleList = await schedule.find()
 
-    // if(new Date(req.body.date).getDay() === 0 || new Date(req.body.date).getDay() === 1){
-    //   return res.status(400).send('Barbearia fechada se domingo e segunda, favor marcar outro horario!')
-    // }
+    const bookingMoment = moment(req.body.date)
+    const requestedHour = normalizeHourValue(req.body.hour)
+    const durationSlots = getDurationSlots(req.body)
+    const bookingDate = bookingMoment.toDate()
 
-    const filterSchedule = scheduleList.filter(el => {
-      return (req.body.date === el.date) && (req.body.hour === el.hour)
-    })
-
-    if (filterSchedule.length > 0) {
-      return res.status(400).send('Já existe um horário agendado para esta data e hora')
-    } else {
-    
-        const scheduleModel = await schedule.create(req.body);  
-
-        sendMessage(req.body,scheduleModel._id)
-
-        return res.send({scheduleModel});
+    if (!bookingMoment.isValid() || !req.body.hour) {
+      return res.status(400).send('Data e horário são obrigatórios')
     }
 
+    const businessHours = getHoursForDate(bookingDate)
+    if (businessHours.length === 0) {
+      return res.status(400).send('A barbearia não funciona neste dia')
+    }
+
+    if (!businessHours.includes(requestedHour) || !isContiguousBusinessSlot(requestedHour, durationSlots, businessHours)) {
+      return res.status(400).send('O serviço não cabe neste horário')
+    }
+
+    if (isPastHour(bookingDate, requestedHour)) {
+      return res.status(400).send('Não é possível agendar um horário que já passou')
+    }
+
+    const requestedStart = timeToMinutes(requestedHour)
+    const requestedEnd = requestedStart + (durationSlots * SLOT_MINUTES)
+    const hasConflict = scheduleList.some((booking) => {
+      if (moment(booking.date).format('DD/MM/YYYY') !== bookingMoment.format('DD/MM/YYYY')) return false
+      const existingHour = normalizeHourValue(booking.hour)
+      // Agendamentos antigos fora da escala atual não bloqueiam a escala nova.
+      if (!businessHours.includes(existingHour)) return false
+      const bookingStart = timeToMinutes(existingHour)
+      const bookingEnd = bookingStart + (getDurationSlots(booking) * SLOT_MINUTES)
+      return requestedStart < bookingEnd && bookingStart < requestedEnd
+    })
+
+    if (hasConflict) {
+      return res.status(400).send('Já existe um horário agendado para esta data e hora')
+    }
+
+    const payload = {
+      ...req.body,
+      hour: requestedHour,
+      typeCut: {
+        ...req.body.typeCut,
+        time: durationSlots
+      }
+    }
+    const scheduleModel = await schedule.create(payload)
+
+    sendMessage(payload, scheduleModel._id)
+
+    return res.send({ scheduleModel })
 
   } catch (err) {
     console.log('err', err)
@@ -754,36 +696,30 @@ router.get('/infos',async (req,res) => {
       })
     }
    
-    const schedulesType1 =  schedules.filter((el) => el.typeCut.id === 1 || el.typeCut.title === 'Degradê (1 hora)')
-    const schedulesType2 = schedules.filter((el) => el.typeCut.id === 2 || el.typeCut.title === 'Tradicional (30 min)')
-    const schedulesType3 = schedules.filter((el) => el.typeCut.id === 3 || el.typeCut.title === 'Barba (30 min)')
-    const schedulesType4 = schedules.filter((el) => el.typeCut.id === 4 || el.typeCut.title === 'Pezinho (30 min)')
-    const schedulesType5 = schedules.filter((el) => el.typeCut.id === 5 || el.typeCut.title === 'Degradê + Barba (1 hora)')
-    const schedulesType6 = schedules.filter((el) => el.typeCut.id === 6 || el.typeCut.title === 'Tradicional + Barba (1 hora)')
+    const serviceDefinitions = [
+      { id: 1, name: 'Cabelo', price: 40 },
+      { id: 2, name: 'Cabelo e sobrancelha', price: 45 },
+      { id: 3, name: 'Barba', price: 40 },
+      { id: 4, name: 'Barba com vapor de ozônio', price: 50 },
+      { id: 5, name: 'Cabelo e barba', price: 80 },
+      { id: 6, name: 'Cabelo e barba com vapor de ozônio', price: 90 },
+      { id: 7, name: 'Pezinho', price: 25 }
+    ]
+    const schedulesByService = serviceDefinitions.map((serviceDefinition) => ({
+      ...serviceDefinition,
+      schedules: schedules.filter((el) => el.typeCut && el.typeCut.id === serviceDefinition.id)
+    }))
+    const types = Object.fromEntries(schedulesByService.map((service) => [service.name, service.schedules.length]))
+    const prices = Object.fromEntries(schedulesByService.map((service) => [service.name, service.schedules.length * service.price]))
 
     const bodyInfo = {
      typeService:{
       total: schedules.length,
-      types: {
-        Degradê: schedulesType1.length,
-        Tradicional: schedulesType2.length,
-        Barba: schedulesType3.length, 
-        Pézinho: schedulesType4.length,
-        'Degradê + Barba':schedulesType5.length,
-        'Tradicional + Barba':schedulesType6.length
-
-      }
+      types
      },
      priceService: {
-      total:(schedulesType1.length*35) + (schedulesType2.length*30) + (schedulesType3.length*30) + (schedulesType4.length*15) + (schedulesType5.length*60) + (schedulesType6.length*60),
-      types:{
-        Degradê: schedulesType1.length*35,
-        Tradicional: schedulesType2.length*30,
-        Barba: schedulesType3.length*30,
-        Pézinho: schedulesType4.length*15,
-        'Degradê + Barba':schedulesType5.length*60,
-        'Tradicional + Barba':schedulesType6.length*60
-      }
+      total: Object.values(prices).reduce((total, value) => total + value, 0),
+      types: prices
      }
     }
     res.send(bodyInfo)
